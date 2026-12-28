@@ -18,6 +18,9 @@ class DisplayLanguage(unittest.TestCase):
         self.assertEqual(loc.tr('Перенести на новый слой'), 'Transfer to new layer')
         self.assertEqual(loc.tr('Установить'), 'Install')
         self.assertEqual(loc.tr('Language'), 'Language')
+        self.assertEqual(loc.tr('Вероятная опора на левую ногу'), 'Likely left foot support')
+        self.assertEqual(loc.tr('Вероятная опора на правую ногу'), 'Likely right foot support')
+        self.assertEqual(loc.tr('У пола · контакт не подтверждён'), 'Near floor · contact uncertain')
         self.assertEqual(loc.tr('Проверка  ·  BVM-Core-1.zip'), 'Verifying  ·  BVM-Core-1.zip')
         self.assertEqual(loc.tr('1.71 ГБ'), '1.71 GB')
 

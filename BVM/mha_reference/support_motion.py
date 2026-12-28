@@ -52,7 +52,10 @@ def correct(layer,target,pairs,data,start,end,fps,scale,shapes,floor,cancelled=N
  def sample(array,index):
   x=min(len(array)-1,index*data['fps']/fps);lo=int(x);hi=min(lo+1,len(array)-1);return [a*(1-x+lo)+b*(x-lo) for a,b in zip(array[lo],array[hi])]
  unit=om.MDistance(1,om.MDistance.kCentimeters).asUnits(om.MDistance.uiUnit());clearance_scale=scale*unit;margin=.08*unit
- N=end-start+1;states=[data['states'][min(len(data['states'])-1,round(i*data['fps']/fps))] for i in range(N)]
+ from . import weight_transfer, support_stance
+ guide=allow_flight and camera_rotation and not knee_intervals
+ contact_states=weight_transfer.landing_states(data,fps) if guide else data['states']
+ N=end-start+1;states=[contact_states[min(len(contact_states)-1,round(i*data['fps']/fps))] for i in range(N)]
  desired=[sample(data['sole_clearance'],i) for i in range(N)]
  source_feet=[];source_hips=[];source_lengths=[]
  if mapping is not None:
@@ -143,7 +146,6 @@ def correct(layer,target,pairs,data,start,end,fps,scale,shapes,floor,cancelled=N
  from .pose_consistency import recover_pivots,knee_weight
  from .leg_clearance import opening_stance,guide_hops
  separation=opening_stance(rows,goals,states,fps,shapes,unit,start,events) if camera_rotation else 0.
- guide=allow_flight and camera_rotation and not knee_intervals
  rest_feet=[(rest_pose or {}).get(l['point'],{}).get('matrix') for l in limbs]
  pivots=recover_pivots(rows,goals,states,desired,fps,clearance_scale,margin,rest_feet) if guide else []
  if not events and not pivots:return {}
@@ -196,7 +198,6 @@ def correct(layer,target,pairs,data,start,end,fps,scale,shapes,floor,cancelled=N
  knees=[(a*fps/data['fps'],b*fps/data['fps']) for a,b in knee_intervals]
  available=_flight_room(states,desired,clearance_scale,margin,fps,knees) if allow_flight else None
  stationary=None
- from . import weight_transfer, support_stance
  for iteration in range(3):
   payload=dict(relative=[],weights=[[1.,1.]]*N,anchors=[[0,0]]*N,angles=[],lengths=[],trajectory=[m[12:15] for m in rootm],fps=fps,allow_first_shift=True,fixed_foot_targets=True,sole_mode=True)
   if different_proportions or available:
@@ -277,7 +278,7 @@ def correct(layer,target,pairs,data,start,end,fps,scale,shapes,floor,cancelled=N
  else:raise ValueError('Проверка контакта подошв не сошлась: %.3f см'%(error/unit))
  from .support_keys import refine
  subframes=refine(layer,target,pelvis,events,states,start,end,shapes,floor,unit,cancelled,
-                  source_states=data['states'],source_fps=data['fps'],scene_fps=fps,roll_samples=roll_samples)
+                  source_states=contact_states,source_fps=data['fps'],scene_fps=fps,roll_samples=roll_samples)
  after=0.
  for e in events:
   s=keys.index(e['limb']);anchor=None
@@ -293,7 +294,7 @@ def correct(layer,target,pairs,data,start,end,fps,scale,shapes,floor,cancelled=N
  report=dict(posture=dict(max_shift=shift,method='Bounded correction only; captured flight is preserved'),contacts=dict(holds=len(events),before=before,after=after,intervals=events,pivot='forefoot',metric='horizontal pivot displacement during observed support'),soles=dict(status='verified',min_before=min(min(x) for x in initial),min_after=min(min(x) for x in final),clearance_error=error,iterations=iteration+1,diagnostics=str(folder)))
  if data.get('weight_transfer'):
   report['soles']['load']=weight_transfer.summary(data,payload,rows,states,mapping,fit,unit,
-      offsets if stance else None,depth_offsets,stationary if stance else None)
+      offsets if stance else None,depth_offsets,stationary if stance else None,final,pivots)
  if jump:report['soles']['jump_balance']=jump
  if swivel:report['soles']['pivot_knees']=dict(samples=len(swivel),max_degrees=math.degrees(max(map(abs,swivel.values()))))
  if rolls:report['soles']['heel_rolls']=[dict(side=s,first_source=a,last_source=b-1) for s,a,b in rolls]

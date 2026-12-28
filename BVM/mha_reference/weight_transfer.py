@@ -279,6 +279,112 @@ def _bounded_curve(desired, bounds, length, fps):
     return values
 
 
+def landing_states(data, scene_fps):
+    """Reconstruct only the quiet toe during an unclassified rebound.
+
+    Negative values are missing observations. Zero is an observed release
+    and is never promoted to a contact. Require lift on both sides of the
+    gap, weight acceptance at the hips, and a stationary forefoot. Work at
+    source rate so a takeoff cannot disappear during resampling.
+    """
+    states = data['states']
+    field, heights = data.get('weight_transfer'), data.get('sole_clearance')
+    if (not field or not field['depth'] or not heights or len(heights)!=len(states)
+            or len(field['samples'])!=len(states) or scene_fps<=0):
+        return states
+    fps, length = field['fps'],field['length']
+    names = {name:i for i,name in enumerate(data['names'])}
+    if length<=0 or fps<=0 or 'Head' not in names or not all(s+'Leg' in names for s in _SIDES):
+        return states
+    def pos(i,name):
+        return data['world'][i][names[name]][12:15]
+    def hip_y(i):
+        return .5*(pos(i,'LeftLeg')[1]+pos(i,'RightLeg')[1])
+    def clear(first,step):
+        for j in range(first,first+step*max(2,round(.20*fps)),step):
+            if not 0<=j<len(states) or any(states[j]) or field['samples'][j]['kind']!='air':
+                break
+            if min(heights[j])>.014*length:
+                return True
+        return False
+
+    result = None
+    for side,prefix in enumerate(_SIDES):
+        toe = prefix+'ToeBase'
+        if toe not in names:
+            continue
+        i=0
+        while i<len(states):
+            if states[i][side]!=-1:
+                i+=1
+                continue
+            lo=i
+            while i<len(states) and states[i][side]==-1:
+                i+=1
+            if (not max(3,round(.09*fps))<=i-lo<=.33*fps
+                    or not clear(lo-1,-1) or not clear(i,1)):
+                continue
+            if any(states[j][1-side]!=0 or field['samples'][j]['kind']!='unknown'
+                   or not -.003*length<=heights[j][side]<=.009*length
+                   or heights[j][1-side]<.05*length
+                   or pos(j,'Head')[1]-hip_y(j)<.25*length for j in range(lo,i)):
+                continue
+            low=min(range(lo,i),key=hip_y)
+            if min(hip_y(lo-1),hip_y(i))-hip_y(low)<.014*length:
+                continue
+            anchor=pos(low,toe)
+            def near(j,k):
+                v,u=pos(j,toe),pos(k,toe)
+                return (math.hypot(v[0]-anchor[0],v[2]-anchor[2])<.035*length
+                        and math.hypot(v[0]-u[0],v[2]-u[2])*fps<.9*length)
+            a,b=low,low
+            while a>lo and near(a-1,a):
+                a-=1
+            while b<i-1 and near(b+1,b):
+                b+=1
+            if b-a+1<max(2,round(.065*fps)):
+                continue
+            # Match the nearest-source sampling used by the FK writer.
+            if sum(a<=round(j*fps/scene_fps)<=b for j in range(
+                    max(0,math.floor((a-1)*scene_fps/fps)),
+                    math.ceil((b+1)*scene_fps/fps)+1))<2:
+                continue
+            if result is None:
+                result=[list(row) for row in states]
+            for j in range(a,b+1):
+                result[j][side]=1
+    return result if result is not None else states
+
+
+def contact_labels(labels, recovered, heights, length, pivots):
+    """Use verified rig contacts to qualify uncertain source observations."""
+    out=list(labels)
+    if not heights or not length or len(heights)!=len(labels):
+        return out
+    inferred = ('likely_left','likely_right')
+    for i,side in recovered:
+        if labels[i]=='unknown' and abs(heights[i][side])<.004*length:
+            out[i]=inferred[side]
+    for pivot in pivots:
+        s=pivot['side']
+        for j in range(pivot['first'],pivot['last']+1):
+            if labels[j]=='unknown' and abs(heights[j][s])<.004*length:
+                out[j]=inferred[s]
+    # Contact classification can drop out on a shuffle without any flight
+    # arc. Never call that a jump or force the nearly touching foot to lock.
+    i=0
+    while i<len(out):
+        if out[i]!='air':
+            i+=1
+            continue
+        a=i
+        while i<len(out) and out[i]=='air':
+            i+=1
+        if all(min(h)<.006*length for h in heights[a:i]):
+            out[a:i]=['near_floor']*(i-a)
+    return out
+
+
 def estimate_load(sample):
     """Qualitative load only. Avoid implying measured forces or precise percentages."""
     if sample['kind']!='both':
@@ -371,7 +477,8 @@ _LABELS = {
     'left':'Опора на левую ногу', 'right':'Опора на правую ногу',
     'favor_left':'Больше веса слева', 'favor_right':'Больше веса справа',
     'both':'Опора на обе ноги', 'air':'Без опоры', 'other':'Опора на руку или колено',
-    'unknown':'Опора не определена',
+    'unknown':'Опора не определена', 'near_floor':'У пола · контакт не подтверждён',
+    'likely_left':'Вероятная опора на левую ногу', 'likely_right':'Вероятная опора на правую ногу',
 }
 
 
@@ -417,10 +524,11 @@ def _runs(labels,fps):
     return out
 
 
-def summary(data,payload,rows,states,mapping,fit,unit,stance,depth,stationary):
+def summary(data,payload,rows,states,mapping,fit,unit,stance,depth,stationary,heights=None,pivots=()):
     """Store only compact, frame-relative labels in the animation layer."""
     field = data['weight_transfer']
     labels = []
+    recovered = []
     shifts = []
     for i,row in enumerate(rows):
         j = min(len(field['samples'])-1,round(i*field['fps']/payload['fps']))
@@ -449,6 +557,11 @@ def summary(data,payload,rows,states,mapping,fit,unit,stance,depth,stationary):
                 share = _dot(_sub(pressure,centres[1]),diff)/_dot(diff,diff)
                 kind = estimate_load(dict(kind='both',share=share))
         labels.append(kind)
+        for s in (0,1):
+            if data['states'][j][s]==-1 and states[i][s]==1:
+                recovered.append((i,s))
+    length = .5*sum(map(sum,payload['lengths'][0]))
+    labels = contact_labels(labels,recovered,heights,length,pivots)
     return dict(runs=_runs(labels,payload['fps']),frames=sum(x>.05 for x in shifts),
                 max_shift_cm=max(shifts,default=0.),
                 anchor_shift_cm=_length(stationary.get('anchor',()))/unit if stationary else 0.)

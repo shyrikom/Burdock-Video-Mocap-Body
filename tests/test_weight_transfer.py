@@ -150,6 +150,70 @@ class Loads(unittest.TestCase):
         self.assertGreater(path[0],0.)
         self.assertLess(path[-1],0.)
 
+    def test_lost_toe_hold_uses_rebound_but_never_creates_a_second_plant(self):
+        for side,scale in ((0,1.),(1,.01)):
+            d = self.rebound(side,scale)
+            original=copy.deepcopy(d['states'])
+            solved=w.landing_states(d,24.)
+            self.assertEqual(original,d['states'])
+            self.assertNotEqual(solved,original)
+            for i,pair in enumerate(solved):
+                if 13<=i<19:
+                    self.assertEqual(pair[side],1)
+                    self.assertEqual(pair[1-side],0)
+                else:
+                    self.assertEqual(pair,original[i])
+            self.assertIs(w.landing_states(d,2.),d['states'])
+
+    @staticmethod
+    def rebound(side=0,scale=1.):
+        d=subject(scale=scale)
+        d['states']=[[0,0] for _ in d['world']]
+        d['sole_clearance']=[[4.*scale,11.*scale] for _ in d['world']]
+        for i in range(13,19):
+            d['states'][i][side]=-1
+            d['sole_clearance'][i][side]=.35*scale
+            for name in ('LeftLeg','RightLeg'):
+                d['world'][i][d['names'].index(name)][13]-=scale*(6.-abs(i-15.5))
+        d['weight_transfer']=w.analyse(d,dict(camera=CAMERA))
+        return d
+
+    def test_air_sliding_step_occlusion_and_hand_support_remain_unlocked(self):
+        for why in ('release','both','low','no_lift','no_dip','moving','hand','no_camera','inverted'):
+            d=self.rebound()
+            if why=='no_lift':
+                for row in d['sole_clearance'][:13]:
+                    row[0]=.45
+            for i in range(13,19):
+                if why=='release':
+                    d['states'][i][0]=0
+                if why=='both':
+                    d['states'][i][1]=-1
+                if why=='low':
+                    d['sole_clearance'][i][1]=.1
+                if why=='no_dip':
+                    d['world'][i]=copy.deepcopy(d['neutral'])
+                if why=='inverted':
+                    d['world'][i][d['names'].index('Head')][13]=45.
+                if why=='moving':
+                    d['world'][i][d['names'].index('LeftToeBase')][12]+=5.*i
+            meta=dict(camera=CAMERA) if why!='no_camera' else {}
+            if why=='hand':
+                meta['palm_contacts']=[dict(start=15,end=16)]
+            d['weight_transfer']=w.analyse(d,meta)
+            with self.subTest(why=why):
+                self.assertIs(w.landing_states(d,24.),d['states'])
+
+    def test_labels_distinguish_a_verified_pivot_from_a_jump_and_a_shuffle(self):
+        raw=['air','air','unknown','unknown','left','air','air','unknown','unknown','other']
+        solved=[[.10,.18],[.22,.19],[.6,.08],[.8,.09],[.08,10.],
+                [.45,10.],[4.,11.],[.08,12.],[3.,9.],[.08,2.]]
+        actual=w.contact_labels(raw,[(7,0),(8,0),(9,0)],solved,82.,[dict(side=1,first=2,last=3)])
+        self.assertEqual(actual,['near_floor','near_floor','likely_right','likely_right',
+                                 'left','air','air','likely_left','unknown','other'])
+        self.assertEqual(raw[0],'air')
+        self.assertEqual(w.caption(w._runs(actual,24.),10,12),'Вероятная опора на правую ногу')
+
     def test_contact_types_and_no_fabricated_support(self):
         d = subject()
         d['states'] = [[0,0]]*9+[[-1,-1]]*9+[[3,0]]*9+[[0,3]]*9
