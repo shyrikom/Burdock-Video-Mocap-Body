@@ -1,0 +1,72 @@
+{
+  "schema": 2,
+  "version": 2,
+  "url": "https://github.com/shyrikom/Burdock-Video-Mocap-Body/releases/download/runtime-2/",
+  "groups": {
+    "Core": {
+      "files": [
+        {
+          "name": "BVM-Core-2.zip",
+          "size": 852784336,
+          "sha256": "9c17ddc53dd1d1c82b8243379932d443ea5ee38ae780595913bd12d86249fbfa"
+        }
+      ],
+      "roots": [
+        "BVM_Runtime"
+      ],
+      "count": 31316,
+      "unpacked": 2216599384,
+      "max_path": 184
+    },
+    "Models": {
+      "files": [
+        {
+          "name": "body_s240000.ckpt",
+          "size": 3538753341,
+          "url": "https://huggingface.co/nvidia/GEM-X/resolve/b111f2dcf3ebcf57965fd53499cb645dfa5ba25c/body_s240000.ckpt",
+          "sha256": "e244d27f2834eb6382c5f6b9cbf2a38681b685514a1b2e86f8f3d2592d614959"
+        },
+        {
+          "name": "rtmw-dw-x-l_simcc-cocktail14_270e-384x288_20231122.zip",
+          "size": 213433855,
+          "url": "https://download.openmmlab.com/mmpose/v1/projects/rtmw/onnx_sdk/rtmw-dw-x-l_simcc-cocktail14_270e-384x288_20231122.zip",
+          "member": "end2end.onnx",
+          "sha256": "a87e1af41a0a067776dba7d46e1c21c8f6e9f18e247e0e606718dd1f31e96ffd",
+          "extracted_sha256": "bd033156e5104c4f5d2edfe0453e02661e30a2f3da453ec93c8764d561b83054"
+        }
+      ],
+      "roots": [
+        "BVM_Runtime/MHA_Reference_Pose_0.15.0/engines/GEM-X/weights/body_s240000.ckpt",
+        "BVM_Runtime/MHA_Reference_Pose_0.14.0/models/rtmw_x.onnx"
+      ],
+      "count": 2,
+      "unpacked": 3768074271,
+      "max_path": 77,
+      "format": "weights"
+    },
+    "CUDA": {
+      "files": [
+        {
+          "url": "https://download-r2.pytorch.org/whl/cu128/torch-2.10.0%2Bcu128-cp311-cp311-win_amd64.whl",
+          "sha256": "3523fda6e2cfab2b04ae09b1424681358e508bb3faa11ceb67004113d5e7acad",
+          "size": 2867372330,
+          "name": "torch-2.10.0+cu128-cp311-cp311-win_amd64.whl"
+        },
+        {
+          "url": "https://files.pythonhosted.org/packages/a9/5c/dba7c009e73dcce02e7f714574345b5e607c5c75510eb8d7bef682b45e5d/onnxruntime_gpu-1.23.2-cp311-cp311-win_amd64.whl",
+          "sha256": "054282614c2fc9a4a27d74242afbae706a410f1f63cc35bc72f99709029a5ba4",
+          "size": 244506823,
+          "name": "onnxruntime_gpu-1.23.2-cp311-cp311-win_amd64.whl"
+        }
+      ],
+      "roots": [
+        "BVM_Runtime/MHA_Reference_Pose_0.15.0/cuda_torch",
+        "BVM_Runtime/MHA_Reference_Pose_0.14.0/runtime_ort_cuda"
+      ],
+      "count": 12079,
+      "unpacked": 4932327516,
+      "max_path": 168,
+      "format": "wheels"
+    }
+  }
+}

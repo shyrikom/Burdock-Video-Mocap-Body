@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Burdock Video Mocap · Body | Quick start</title>
+<style>
+:root{color-scheme:dark;font:17px/1.55 "Segoe UI",Arial,sans-serif;background:#17171a;color:#f8f4ee;--muted:#c3c1ca;--accent:#f797b6}
+*{box-sizing:border-box}body{margin:0 auto;padding:32px 6vw 40px;max-width:1300px}
+header,nav,footer{display:flex;flex-wrap:wrap;align-items:center;gap:18px}header{padding-bottom:22px;border-bottom:1px solid #424248;justify-content:space-between}
+header strong{display:flex;align-items:center;gap:12px;letter-spacing:.16em}header img{width:40px;height:40px;object-fit:contain}
+a{color:var(--accent);text-underline-offset:4px}a:hover{color:#fff}nav,footer,.meta,small{font-size:.9rem;color:var(--muted)}
+article{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,.92fr);gap:4vw;align-items:start}
+h1{font-size:clamp(32px,4vw,51px);line-height:1.14;margin:12px 0 18px;letter-spacing:-.035em}
+h2{font-size:1.3rem;margin-top:26px}ol{padding-left:1.35em}li{margin:.72em 0;padding-left:.24em}li::marker{color:var(--accent);font-weight:700}
+strong{color:#fff}video{display:block;width:100%;border-radius:10px;margin:12px 0;background:#111;aspect-ratio:16/9}
+code{font: .95em Consolas,monospace;color:#f6cada;overflow-wrap:anywhere}
+.meta{margin:30px 0 0;color:var(--accent)}aside{padding:19px 23px;margin-top:25px;border-left:3px solid var(--accent);background:#222228;border-radius:0 10px 10px 0}
+footer{margin-top:34px;padding-top:22px;border-top:1px solid #424248}footer a:last-child{margin-left:auto}
+#ru{display:none}#ru:target{display:grid}#ru:target+#en{display:none}
+@media(max-width:870px){article{grid-template-columns:1fr;gap:0}body{padding-inline:5vw}header{gap:10px}footer a:last-child{margin-left:0}}
+</style></head><body>
+<header><strong><img alt="" src="BVM/mha_reference/assets/burdock_bvm.png">BURDOCK</strong>
+<nav aria-label="Language">Language <a href="#en" lang="en">English</a> <a href="#ru" lang="ru">Русский</a></nav></header>
+<article id="ru" lang="ru"><section>
+<p class="meta">BODY &nbsp;/&nbsp; 0.50.37-beta26 &nbsp;/&nbsp; WINDOWS x64</p>
+<h1>Из видео на слой анимации в Maya</h1>
+<ol>
+<li>Распакуйте архив целиком, например в <code>D:\BVM</code>. Оставьте папку на месте.</li>
+<li>Перетащите <strong>INSTALL_BVM.py</strong> в окно проекции Maya. Нажмите <strong>Install and open BVM</strong>. Установщик сам скачает компоненты и проверит файлы.</li>
+<li>Для русского интерфейса выберите <strong>Language → Русский</strong>. Для повторного запуска нажмите BVM на полке <strong>Burdock</strong>.</li>
+</ol>
+<small>CPU · загрузка 4,60 ГБ, свободно от 10,3 ГБ.<br>С ускорением NVIDIA · всего 7,72 ГБ, свободно от 14,6 ГБ.<br>При обрыве связи повторите установку из той же папки.</small>
+<h2>На своём персонаже</h2>
+<p>Откройте копию сцены. Выберите видео и отметьте диапазон клавишами <strong>I</strong> и <strong>O</strong>. Выделите главный контрол или корневую кость, нажмите <strong>Подключить выделенное</strong> и проверьте <strong>Каналы</strong>. Задайте начало в Maya и нажмите <strong>Перенести на новый слой</strong>.</p>
+</section><section>
+<p class="meta">ВИДЕОИНСТРУКЦИЯ &nbsp; / &nbsp; RU</p>
+<video controls preload="none" poster="docs/quickstart.jpg" src="BVM-Quick-Guide-RU.mp4"></video><a href="BVM-Quick-Guide-RU.mp4">Открыть видео отдельно</a>
+<aside><strong>Проверка на готовом движении</strong><p>Откройте <code>Examples/Demo_Humanoid.ma</code>. В BVM нажмите <strong>Пример</strong>, укажите кадр 1 и нажмите <strong>Перенести на новый слой</strong>. При частоте 24 кадр/с проиграйте кадры 1–44.</p></aside>
+<p>На вкладке <strong>Результаты</strong> включите <strong>Следовать за Maya</strong>. Прокрутите время, проверьте опору и сравните позу спереди и сбоку. Подсказка показывает оценку опоры по движению тела. Масса предметов неизвестна.</p>
+<a href="https://github.com/shyrikom/Burdock-Video-Mocap-Body/blob/main/docs/BODY.md#русский">Настройка рига и работа со слоем</a>
+</section></article>
+<article id="en" lang="en"><section>
+<p class="meta">BODY &nbsp;/&nbsp; 0.50.37-beta26 &nbsp;/&nbsp; WINDOWS x64</p>
+<h1>From video to a Maya animation layer</h1>
+<ol>
+<li>Extract the entire ZIP to a permanent writable folder, such as <code>D:\BVM</code>.</li>
+<li>Drag <strong>INSTALL_BVM.py</strong> into a Maya viewport. Click <strong>Install and open BVM</strong>. Setup downloads and verifies the components.</li>
+<li>Reopen BVM from the <strong>Burdock</strong> shelf. Change the interface language under <strong>Language</strong> at the top.</li>
+</ol>
+<small>CPU · 4.60 GB download, 10.3 GB free space.<br>With NVIDIA acceleration · 7.72 GB total, 14.6 GB free space.<br>If interrupted, resume setup from the same folder.</small>
+<h2>Use your character</h2>
+<p>Open a copy of your scene. Choose a video and mark the range with <strong>I</strong> and <strong>O</strong>. Select your main control or root joint, click <strong>Connect selection</strong> and check <strong>Channels</strong>. Set <strong>Maya start</strong> and click <strong>Transfer to new layer</strong>.</p>
+</section><section>
+<p class="meta">QUICK GUIDE &nbsp; / &nbsp; EN</p>
+<video controls preload="none" poster="docs/quickstart.jpg" src="BVM-Quick-Guide-EN.mp4"></video><a href="BVM-Quick-Guide-EN.mp4">Open video separately</a>
+<aside><strong>Try a saved performance</strong><p>Open <code>Examples/Demo_Humanoid.ma</code>. In BVM choose <strong>Sample</strong>, set the start frame to 1 and click <strong>Transfer to new layer</strong>. Play frames 1–44 at 24 fps.</p></aside>
+<p>Enable <strong>Results → Follow Maya</strong>. Scrub the timeline and compare front and side views. The support label estimates weight shifts from body motion. The weight of props is unknown.</p>
+<a href="https://github.com/shyrikom/Burdock-Video-Mocap-Body/blob/main/docs/BODY.md">Rig setup and layer controls</a>
+</section></article>
+<footer><a href="NOTICES.md">Licenses / Лицензии</a><a href="https://github.com/shyrikom/Burdock-Video-Mocap-Body/releases">Releases</a><a href="https://github.com/shyrikom/Burdock-Video-Mocap-Body/issues/new?template=animation-feedback.md">Feedback / Отзыв</a><a href="https://t.me/alexandr_repyakhov">Telegram</a></footer>
+</body></html>

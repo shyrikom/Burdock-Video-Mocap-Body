@@ -9,3 +9,5 @@
 *.jpg binary
 *.obj text eol=lf
 *.svg text eol=lf
+*.txt text eol=lf
+.gitignore text eol=lf
