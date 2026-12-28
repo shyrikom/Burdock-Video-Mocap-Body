@@ -1,0 +1,11 @@
+* text=auto
+*.py text eol=lf
+# Preserve the exact Maya ASCII serialization
+*.ma -text -whitespace
+*.md text eol=lf
+*.json text eol=lf
+*.html text eol=lf
+*.png binary
+*.jpg binary
+*.obj text eol=lf
+*.svg text eol=lf
