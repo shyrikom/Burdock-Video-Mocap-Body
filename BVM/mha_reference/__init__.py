@@ -1,4 +1,4 @@
-VERSION = '0.50.37-beta26'
+VERSION = '0.50.37-beta27'
 
 def show():
     from .ui import show_window

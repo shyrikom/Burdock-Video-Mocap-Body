@@ -1,6 +1,6 @@
 # BVM Body updates
 
-The first public build is **0.50.37-beta26**. [Download the Windows kit](https://github.com/shyrikom/Burdock-Video-Mocap-Body/releases/download/v0.50.37-beta26/BVM-Body-Windows.zip). If you have an earlier team build, install the public Windows kit in its own directory. Keep your original folder and captures. You can reopen a complete capture from **Results → Open capture…**.
+**0.50.37-beta27** is available from **Update BVM** in public beta 26. Restart Maya after staging the update. Check for **beta27** in the title before opening a saved take. [Download the Windows kit](https://github.com/shyrikom/Burdock-Video-Mocap-Body/releases/download/v0.50.37-beta27/BVM-Body-Windows.zip). If you have an earlier team build, install the public Windows kit in its own directory. Keep your original folder and captures. You can reopen a complete capture from **Results → Open capture…**.
 
 - When BVM starts, a quiet background check looks for a newer version on the public **Burdock-Video-Mocap-Body** releases page. It shows an offer only when an update is found. You can also click **Update BVM**.
 - After you confirm, BVM checks the release asset size, SHA-256 and archive contents before staging the application in a separate version directory. Finish any active transfer or capture before restarting BVM. Check the version in the window title.
@@ -11,7 +11,7 @@ Video processing runs locally. The updater contacts GitHub over HTTPS for the re
 
 ## Русский
 
-Первая публичная сборка — **0.50.37-beta26**. Для перехода с закрытой тестовой версии установите [публичный комплект](https://github.com/shyrikom/Burdock-Video-Mocap-Body/releases/download/v0.50.37-beta26/BVM-Body-Windows.zip) в отдельную папку. Сохраните прежний комплект и захваты. Готовое движение можно открыть через **Результаты → Открыть захват…**.
+В публичной beta 26 нажмите **Update BVM** для установки **0.50.37-beta27**. После обновления перезапустите Maya и проверьте надпись **beta27** в заголовке BVM. Для перехода с закрытой тестовой версии установите [публичный комплект](https://github.com/shyrikom/Burdock-Video-Mocap-Body/releases/download/v0.50.37-beta27/BVM-Body-Windows.zip) в отдельную папку. Сохраните прежний комплект и захваты. Готовое движение можно открыть через **Результаты → Открыть захват…**.
 
 При открытии BVM проверяет обновления в фоне. Уведомление появляется только для новой версии. Для ручной проверки нажмите **Обновить BVM**. После вашего подтверждения BVM проверит размер, SHA-256 и содержимое архива и установит его в отдельную папку версии. Дождитесь завершения активного захвата или переноса. Проверьте номер версии в заголовке окна.
 

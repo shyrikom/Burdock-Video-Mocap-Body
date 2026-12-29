@@ -97,7 +97,8 @@ def rigid_regions(joints):
     if c.getAttr(shape+'.template') or (c.getAttr(shape+'.overrideEnabled') and c.getAttr(shape+'.overrideDisplayType')==1):continue
     history=c.listHistory(shape,pruneDagObjects=True) or []
     if any('geometryFilter' in (c.nodeType(node,inherited=True) or []) for node in history):continue
-    count=om.MFnMesh(path).numVertices
+    try:count=om.MFnMesh(path).numVertices
+    except (RuntimeError,ValueError):continue  # Empty placeholder shape.
     if count:shapes.append((shape,{key:list(range(count))}))
  return shapes
 
@@ -121,9 +122,21 @@ def weighted_regions(joints):
   columns={key:[i for i,n in enumerate(influences) if n in names or drivers[n] and drivers[n].issubset(names)] for key,names in joints.items()}
   if not any(columns.values()):continue
   for obj in skin.getOutputGeometry():
-   path=om.MDagPath.getAPathTo(obj)
-   if not path.node().hasFn(om.MFn.kMesh):continue
-   mesh=om.MFnMesh(path);component=om.MFnSingleIndexedComponent();component.create(om.MFn.kMeshVertComponent);component.addElements(range(mesh.numVertices));weights,count=skin.getWeights(path,component.object());ids={}
+   # A skinCluster may also expose an empty construction cage, an
+   # intermediate shape or an unloaded output, even with kMesh set.
+   try:
+    path=om.MDagPath.getAPathTo(obj)
+    if not path.node().hasFn(om.MFn.kMesh) or om.MFnDagNode(path).isIntermediateObject:continue
+    mesh=om.MFnMesh(path)
+    if not mesh.numVertices:continue
+    component=om.MFnSingleIndexedComponent()
+    component.create(om.MFn.kMeshVertComponent)
+    component.addElements(range(mesh.numVertices))
+    weights,count=skin.getWeights(path,component.object())
+   except (RuntimeError,ValueError):
+    continue
+   if count!=len(influences) or len(weights)!=count*mesh.numVertices:continue
+   ids={}
    for key,cols in columns.items():
     if not cols:continue
     indices=[v for v in range(mesh.numVertices) if sum(weights[v*count+i] for i in cols)>.65]

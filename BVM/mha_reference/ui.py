@@ -321,7 +321,15 @@ class ReferenceWindow(QtWidgets.QDialog):
         footer.addWidget(self.cancel_button)
         self.retry_button = button('Повторить',self.retry)
         footer.addWidget(self.retry_button)
+        self.rescue_button = button('Создать скелет с анимацией', self.recover_take)
+        footer.addWidget(self.rescue_button)
+        self.rescue_button.hide()
+        self._rescue = self._skeleton_source = None
+        self._without_contact = False
         layout.addLayout(footer)
+        from .report_bar import ReportBar
+        self.reports = ReportBar(self)
+        layout.addWidget(self.reports)
         self.progress.hide()
         self.cancel_button.hide()
         self.cancel_button.setEnabled(False)
@@ -360,6 +368,9 @@ class ReferenceWindow(QtWidgets.QDialog):
             widget=owner()
             if widget is None:return
             widget._pending_transfer=widget._retry_transfer=None
+            widget.clear_rescue()
+            widget.retry_button.hide()
+            widget.reports.hide()
             widget.target=None
             widget._open_captures=[]
             widget._focus_range=None
@@ -917,6 +928,9 @@ class ReferenceWindow(QtWidgets.QDialog):
         self.transfer_button=button('Перенести на новый слой',self.transfer_selected)
         self.transfer_button.setObjectName('secondary')
         reuse.addWidget(self.transfer_button)
+        self.skeleton_button = button('Создать скелет с анимацией', self.add_skeleton)
+        self.skeleton_button.setToolTip('Отдельные кости с ключами для ретаргета. Риг персонажа и меш не меняются.')
+        reuse.addWidget(self.skeleton_button)
         self.saved_pose_button=button('Выбрать позу из захвата',self.open_saved_pose)
         self.saved_pose_button.setObjectName('quiet')
         self.saved_pose_button.setToolTip('Открыть исходник на вкладке «Захват» и ставить позы без нового расчёта.')
@@ -928,7 +942,8 @@ class ReferenceWindow(QtWidgets.QDialog):
         self.bones=QtWidgets.QCheckBox('Добавить скелет вместе с мешем')
         preview.addWidget(self.bones)
         row=QtWidgets.QHBoxLayout()
-        self.import_button=button('Добавить меш',self.add_to_scene)
+        self.import_button=button('Добавить меш для просмотра',self.add_to_scene)
+        self.import_button.setToolTip('Добавляет предпросмотр SOMA. Чтобы анимировать персонажа, перенесите движение на слой.')
         self.camera_button=button('Камера видео',self.view_camera)
         self.camera_button.setEnabled(False)
         row.addWidget(self.import_button)
@@ -1125,18 +1140,56 @@ class ReferenceWindow(QtWidgets.QDialog):
             self.message('Для переноса уже выбран персонаж. Дождитесь завершения или отмените текущую обработку.')
             return
         error = None
+        from . import rig_bridge
+        from .neutral_pose import MissingNeutral
         try:
-            from . import rig_bridge
             target = rig_bridge.inspect_target(selected or None)
         except Exception as exc:
-            target, error = None, str(exc)
+            target, error = None, exc
+            # Present local choices after an ambiguous pick, never apply
+            # motion to another character merely because it was found first.
+            if not isinstance(exc, MissingNeutral) and (selected is None or selected is False):
+                from .character_profiles import alternatives
+                try:
+                    candidates = alternatives()
+                except (ValueError, RuntimeError):
+                    candidates = []
+                if candidates:
+                    choice, accepted = QtWidgets.QInputDialog.getItem(
+                        self, tr('Выберите персонажа'), tr(str(exc))+'\n\n'+tr('Контрол или корень в сцене'),
+                        candidates, 0, False)
+                    if accepted and choice in candidates:
+                        try:
+                            target = rig_bridge.inspect_target(choice)
+                            error = None
+                        except Exception as retry_error:
+                            error = retry_error
         self.target = target
+        if self._retry_transfer:
+            self._retry_transfer = None
+            self.retry_button.hide()
+        if target:
+            self.reports.hide()
+            self.clear_rescue()
         self.show_target(target)
         self.refresh_layers()
         self.result_selected()
         self.update_capture_hint()
         if error:
-            self.message(error)
+            folder = self.selected_folder() if self.tabs.currentIndex()==1 else self._capture_available
+            if folder:
+                self.offer_take(folder)
+            if isinstance(error, MissingNeutral):
+                # This skeleton already has readable channels. The animator
+                # chooses the rest frame explicitly in a pre-filled profile.
+                from .profile_ui import ProfileDialog
+                self.profile_dialog = ProfileDialog(self, error.root)
+                self.profile_dialog.status.setText(str(error))
+                self.profile_dialog.show()
+                self.status.setText(str(error))
+                return
+            self.record_error('connect', error, folder)
+            self.message(str(error))
 
     def show_target(self,target):
         from . import rig_bridge
@@ -1618,9 +1671,93 @@ class ReferenceWindow(QtWidgets.QDialog):
                     target_end=self.finish.value() if between else None,
                     blend_frames=self.blend_frames.value() if between else 0)
 
+    def record_error(self, action, exc=None, folder=None, status=None):
+        # Reporting is independent of the capture and of Maya undo.
+        try:
+            import maya.cmds as c
+            from .error_report import event
+            meta, calibrated = {}, None
+            if folder:
+                folder = Path(folder)
+                try:
+                    meta = read_capture(folder)
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
+                calibrated = (folder/'transfer.json.gz').is_file()
+            row = event(action, c.about(version=True), (self.target or {}).get('kind'),
+                        self.mode_group.checkedId(), exc, meta=meta, status=status, calibrated=calibrated)
+            self.reports.record(row)
+        except Exception:
+            self.reports.hide()
+
+    def clear_rescue(self):
+        self._rescue = None
+        self._without_contact = False
+        self.rescue_button.hide()
+        self.skeleton_button.setVisible(bool(self._skeleton_source))
+        self.retry_button.setText('Повторить')
+
+    def offer_recovery(self, folder, options, exc):
+        self._retry_preview = None
+        self._retry_transfer = (folder, options)
+        self._without_contact = bool(options.get('contacts') and getattr(exc, 'code', '') == 'contacts')
+        self.retry_button.setText('Перенести без фиксации стоп' if self._without_contact else 'Повторить перенос')
+        self.retry_button.show()
+        self.offer_take(folder)
+        self.record_error('pose' if 'pose_frame' in options else 'transfer', exc, folder)
+
+    def offer_take(self, folder):
+        folder = Path(folder)
+        available = self.has_skeleton(folder) and (folder/'result.json').is_file()
+        self._rescue = folder if available else None
+        self.rescue_button.setVisible(available)
+        self._show_skeleton_action()
+
+    def _show_skeleton_action(self):
+        self.skeleton_button.setVisible(bool(self._skeleton_source and self._skeleton_source != self._rescue))
+
+    @staticmethod
+    def has_skeleton(folder):
+        return ((folder/'skeleton.json.gz').is_file() or
+                ((folder/'transfer.json.gz').is_file() and (folder/'animation.npz').is_file()))
+
+    def recover_take(self):
+        if self._rescue:
+            self._create_take(self._rescue, self.insert.value(), self.setrange.isChecked())
+
+    def add_skeleton(self):
+        folder = self.selected_folder()
+        if folder:
+            self._create_take(folder, self.insert.value(), self.setrange.isChecked())
+
+    def _create_take(self, folder, start, set_range):
+        if self.is_running() or self._transfer_busy or self._layer_busy or self._opening:
+            return
+        self.stop_playback()
+        self.skeleton_button.setEnabled(False)
+        self.rescue_button.setEnabled(False)
+        try:
+            from .scene import import_skeleton
+            take = import_skeleton(folder, start, set_range)
+            self.clear_rescue()
+            self._retry_transfer = None
+            self.retry_button.hide()
+            self.reports.hide()
+            self.status.setText(tr('Скелет с ключами') + '  ·  ' + take['skeleton'] +
+                                '  ·  Maya %g–%g' % (take['start'], take['end']))
+        except Exception as exc:
+            self.record_error('skeleton', exc, folder)
+            self.message(str(exc))
+        finally:
+            self.skeleton_button.setEnabled(True)
+            self.rescue_button.setEnabled(True)
+
     def transfer_selected(self):
         folder=self.selected_folder()
-        if not folder or not self.target or self._transfer_busy or self.is_running():return
+        if not folder or self._transfer_busy or self.is_running():return
+        if not self.target:
+            self.pick_target()
+            return
         try:
             self._task_started=time.monotonic()
             self.begin_transfer(folder,self.transfer_options())
@@ -1642,6 +1779,8 @@ class ReferenceWindow(QtWidgets.QDialog):
         self.update_cancel_button()
         if busy:
             self.stop_playback()
+            self.clear_rescue()
+            self.reports.hide()
             self.retry_button.hide()
             self.update_capture_hint()
         else:
@@ -1669,6 +1808,9 @@ class ReferenceWindow(QtWidgets.QDialog):
             # Keep the take and identity, but let the artist change transfer
             # settings after a failed grip, stance or channel check.
             options=dict(options,grips=self.grip_modes(),fingers=self.fingers.isChecked())
+            if self._without_contact:
+                options['contacts'] = False
+                options['without_contact_retry'] = True
             self._task_started=time.monotonic()
             self.begin_transfer(folder,options)
         elif self.mode_group.checkedId()==2:
@@ -1679,6 +1821,8 @@ class ReferenceWindow(QtWidgets.QDialog):
         from . import rig_bridge
         if self._transfer_busy or self.is_running():return
         self._retry_transfer=None
+        self.clear_rescue()
+        self.retry_button.hide()
         self._cancel_requested=False
         self._last_error_log=None
         self._task_started=self._task_started or time.monotonic()
@@ -1709,7 +1853,8 @@ class ReferenceWindow(QtWidgets.QDialog):
             self._transfer_busy=False
             self._task_started=None
             self.set_busy()
-            self.status.setText('Захват сохранён. Проверьте персонажа и кадры переноса.')
+            self.offer_recovery(folder, options, exc)
+            self.status.setText(transfer_error(exc))
             self.message(str(exc))
 
     def transfer_prepared(self,process,code,folder,options):
@@ -1731,8 +1876,7 @@ class ReferenceWindow(QtWidgets.QDialog):
             if self._cancel_requested:
                 self.status.setText('Перенос отменён. Захват сохранён, сцена не изменена.')
             else:
-                self._retry_transfer=(folder,options)
-                self.retry_button.show()
+                self.offer_recovery(folder, options, ValueError('Не удалось подготовить слой.'))
                 self.status.setText('Не удалось подготовить слой. Захват сохранён. Повторите перенос или откройте журнал.')
             self.result_selected()
             return
@@ -1802,9 +1946,8 @@ class ReferenceWindow(QtWidgets.QDialog):
             if self._cancel_requested:
                 self.status.setText('Перенос отменён. Захват можно использовать снова.')
             else:
-                self._retry_transfer=(folder,options)
+                self.offer_recovery(folder, options, exc)
                 self.status.setText(transfer_error(exc))
-                self.retry_button.show()
                 if isinstance(exc,ValueError):
                     dialog.hide()
                     self.message(str(exc))
@@ -1819,6 +1962,8 @@ class ReferenceWindow(QtWidgets.QDialog):
             else:
                 self.tabs.setCurrentIndex(1)
                 text='Готово   ·   %s   ·   Maya %d–%d   ·   %d контролов'%(result['layer'],result['start'],result['end'],len(result['roles']))
+            if options.get('without_contact_retry'):
+                text += '   ·   '+tr('Без фиксации стоп')
             self.status.setText(text+'   ·   %d:%02d'%(elapsed//60,elapsed%60))
             try:
                 RETARGET_CACHE.mkdir(parents=True,exist_ok=True)
@@ -1895,6 +2040,8 @@ class ReferenceWindow(QtWidgets.QDialog):
         self.frame_label.setText('Чтение видео…')
         self.status.setText('Чтение видео…')
         self._retry_transfer=None
+        self.clear_rescue()
+        self.reports.hide()
         self.retry_button.hide()
         self.update_duration()
         self.update_contact_source()
@@ -2349,7 +2496,7 @@ class ReferenceWindow(QtWidgets.QDialog):
                 text=error or 'Maya %d–%d   ·   %g fps   ·   отдельный слой'%(self.insert.value(),self.insert.value()+span,fps)
         else:
             title='Рассчитать захват SOMA'
-            text='После расчёта можно посмотреть меш или перенести движение на риг.'
+            text='В «Результатах» можно перенести движение на риг или создать отдельный скелет с ключами.'
         if self._capture_available and enough and not error:
             if not between and (not self.target or not self.auto_transfer.isChecked()):
                 title='Открыть готовый захват'
@@ -2382,6 +2529,37 @@ class ReferenceWindow(QtWidgets.QDialog):
         self.reset_roi.setEnabled(False)
         self.crop_hint.setText('Если в кадре несколько человек, обведите нужного мышью.')
 
+    def confirm_skeleton_capture(self, exc):
+        # A regular Qt dialog avoids QMessageBox's native button handling
+        # on Maya 2023 / Qt 5. Closing it always leaves the scene alone.
+        box = QtWidgets.QDialog(self)
+        box.setWindowTitle('Burdock Video Mocap')
+        layout = QtWidgets.QVBoxLayout(box)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(12)
+        for text in (str(exc), 'Можно рассчитать движение и записать ключи на отдельный скелет. Персонаж останется без изменений.'):
+            note = QtWidgets.QLabel(tr(text))
+            note.setTextFormat(QtCore.Qt.PlainText)
+            note.setWordWrap(True)
+            note.setMinimumWidth(400)
+            note.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
+            layout.addWidget(note)
+        row = QtWidgets.QHBoxLayout()
+        cancel = QtWidgets.QPushButton('Отмена')
+        cancel.setDefault(True)
+        cancel.clicked.connect(box.reject)
+        create = QtWidgets.QPushButton('Захватить на отдельный скелет')
+        create.setObjectName('primary')
+        create.setAutoDefault(False)
+        create.clicked.connect(box.accept)
+        row.addWidget(cancel)
+        row.addWidget(create, 1)
+        layout.addLayout(row)
+        try:
+            return bool((getattr(box, 'exec', None) or box.exec_)())
+        finally:
+            box.deleteLater()
+
     def is_running(self):return bool(self.current_job and self._last_state=='running')
     def start_job(self,checked=False,pose_options=None,pose_range=None,allow_cross_cut=False):
         if not self.info or self.is_running() or self._transfer_busy:return
@@ -2389,6 +2567,14 @@ class ReferenceWindow(QtWidgets.QDialog):
         if hi-lo<7:self.message('Выберите хотя бы 8 кадров подряд для временной стабилизации.');return
         self.stop_playback()
         self._last_error_log=self._retry_transfer=self._retry_preview=None
+        self.clear_rescue()
+        self.reports.hide()
+        self.retry_button.hide()
+        config=self.clip_config(lo,hi)
+        if pose_options:config['pose_request']=pose_options
+        if allow_cross_cut:config['allow_cross_cut']=True
+        from .capture_cache import lookup
+        cached=lookup(config)
         pending_transfer=pose_options
         try:
             if not pending_transfer and (self.mode_group.checkedId()==1 or (self.target and self.auto_transfer.isChecked())):
@@ -2400,14 +2586,20 @@ class ReferenceWindow(QtWidgets.QDialog):
                     check_placement(pending_transfer['uuid'],pending_transfer['start'],pending_transfer['target_end'],
                                     hi-lo+1,self.info['fps'],pending_transfer['blend_frames'],pending_transfer['root'])
         except Exception as exc:
-            self.message(str(exc))
-            return
+            self.record_error('connect', exc, cached)
+            if cached and self.select_result(cached, quiet=True):
+                self.offer_take(cached)
+                self.status.setText(transfer_error(exc))
+                return
+            if cached or pose_options or self.mode_group.checkedId()!=0 or not self.target:
+                self.message(str(exc))
+                return
+            # The artist clicked Transfer, but the rig failed validation before
+            # processing. Offer a take for this job only. Keep the rig settings.
+            if not self.confirm_skeleton_capture(exc):
+                return
+            pending_transfer = dict(take_only=True, start=self.insert.value(), set_range=self.setrange.isChecked())
         job=JOBS/(time.strftime('%Y%m%d_%H%M%S')+'_'+uuid.uuid4().hex[:6])
-        config=self.clip_config(lo,hi)
-        if pose_options:config['pose_request']=pose_options
-        if allow_cross_cut:config['allow_cross_cut']=True
-        from .capture_cache import lookup
-        cached=lookup(config)
         # Reuse a complete capture even on a workstation without inference weights.
         if not cached:
             from .offline import EXECUTABLES, MODEL_ASSETS, missing_files, validate_assets
@@ -2535,11 +2727,15 @@ class ReferenceWindow(QtWidgets.QDialog):
             return
         if state=='complete':
             folder=self.current_job/'result'
-            if (folder/'mesh.abc').is_file():
+            if (folder/'mesh.abc').is_file() or self.has_skeleton(folder):
                 self.select_result(folder)
                 if not options or 'pose_frame' not in options:self.tabs.setCurrentIndex(1)
             if options:
-                self.begin_transfer(folder,options)
+                if options.get('take_only'):
+                    self._task_started = None
+                    self._create_take(folder, options['start'], options['set_range'])
+                else:
+                    self.begin_transfer(folder,options)
                 return
             elapsed=int(s.get('elapsed',0))
             self.status.setText('%s   ·   %d:%02d'%(s.get('stage','Захват готов'),elapsed//60,elapsed%60))
@@ -2560,6 +2756,8 @@ class ReferenceWindow(QtWidgets.QDialog):
                 hint='Захват прерван. Повторите попытку или откройте журнал.'
             self.status.setText(hint+' Сцена не изменена.')
             self.retry_button.setVisible(bool(self.info))
+            self.record_error('capture', RuntimeError(reason), self.current_job/'result', s)
+            self.offer_take(self.current_job/'result')
         self._task_started=None
 
     def choose_shot_range(self,status):
@@ -2604,10 +2802,10 @@ class ReferenceWindow(QtWidgets.QDialog):
     def remember_capture(self,folder):
         folder=Path(folder)
         if folder.name=='result.json':folder=folder.parent
-        if not (folder/'result.json').is_file() or not (folder/'animation.npz').is_file():
+        if not (folder/'result.json').is_file():
             return None
-        read_capture(folder)
-        if not (folder/'mesh.abc').is_file():
+        meta = read_capture(folder)
+        if not (folder/'mesh.abc').is_file() and not (meta['mode']=='body' and self.has_skeleton(folder)):
             return None
         if folder not in self._open_captures:self._open_captures.append(folder)
         return folder
@@ -2653,7 +2851,7 @@ class ReferenceWindow(QtWidgets.QDialog):
         except (ValueError,TypeError,AttributeError,OSError):
             folder=None
         if not folder:
-            if not quiet:self.message('Не удалось открыть захват. Выберите корректный result.json из полной папки result с animation.npz и mesh.abc.')
+            if not quiet:self.message('Откройте result.json из папки с сохранённым захватом и данными скелета или меша.')
             return False
         if self.results.count()!=len(self._open_captures):
             self.refresh_results()
@@ -2675,7 +2873,7 @@ class ReferenceWindow(QtWidgets.QDialog):
         if found or self._layer_span:
             text='Изменения затронут только выбранный слой. Исходный захват сохранится.'
         elif self.selected_folder():
-            text='Захват готов. Можно перенести его на персонажа или добавить меш SOMA.'
+            text='Захват готов. Перенесите движение на персонажа или создайте скелет с анимацией.'
         else:
             text='Откройте готовый захват или вернитесь на вкладку «Захват» для нового видео.'
         self._result_prompt=text
@@ -2707,6 +2905,11 @@ class ReferenceWindow(QtWidgets.QDialog):
         if folder!=getattr(self,'_shown_capture',None):
             self._result_reader.stop()
             self.close_review()
+            if self._rescue and self._rescue != folder:
+                self._retry_transfer = None
+                self.clear_rescue()
+                self.retry_button.hide()
+                self.reports.hide()
             self._shown_capture=folder
             self._result_frame=None
             if folder and self._layer_folder!=folder and self.layer_list.count():
@@ -2715,7 +2918,9 @@ class ReferenceWindow(QtWidgets.QDialog):
                 self.layer_list.setCurrentIndex(self._layer_for_capture(folder))
         self.update_repeat()
         if hasattr(self,'status'):self._refresh_result_prompt(bool(self.layer_list.currentText()))
-        self.import_button.setEnabled(bool(folder))
+        self.import_button.setEnabled(bool(folder and (folder/'mesh.abc').is_file()))
+        self._skeleton_source = None
+        self._show_skeleton_action()
         self.open_video_button.setEnabled(False)
         self.saved_pose_button.hide()
         if not folder:
@@ -2758,16 +2963,22 @@ class ReferenceWindow(QtWidgets.QDialog):
         self.update_contact_source()
         self.open_video_button.setEnabled(bool(self._result_video))
         self.saved_pose_button.setVisible(bool(meta['mode']=='body' and self._result_video))
+        transferable = meta['mode']=='body' and (folder/'animation.npz').is_file()
+        self._skeleton_source = folder if meta['mode']=='body' and self.has_skeleton(folder) else None
+        self._show_skeleton_action()
         self.transfer_button.setEnabled(bool(
-            self.target and meta['mode']=='body' and not self._transfer_busy and not self._pending_transfer
+            transferable and not self._transfer_busy and not self._pending_transfer
         ))
         between=self.mode_group.checkedId()==1
-        self.transfer_button.setText('Вставить между позами' if between else 'Перенести на новый слой')
-        self.result_insert.parentWidget().setVisible(bool(self.target and not between))
+        self.transfer_button.setText(('Вставить между позами' if between else 'Перенести на новый слой')
+                                     if self.target else 'Подключить выделенного персонажа')
+        self.result_insert.parentWidget().setVisible(meta['mode']=='body' and not between)
         if meta['mode'] == 'hand':
             hint = 'Архивный результат можно открыть через «Меш SOMA и исходные файлы».'
+        elif not transferable:
+            hint = 'Для переноса нужен animation.npz. Доступные данные скелета можно использовать отдельно.'
         elif not self.target:
-            hint = 'Подключите персонажа для переноса движения.'
+            hint = 'Выделите главный контрол персонажа или создайте отдельный скелет с ключами.'
         elif self._transfer_busy or self._pending_transfer:
             hint = 'Дождитесь завершения текущего переноса.'
         else:
@@ -2809,8 +3020,12 @@ class ReferenceWindow(QtWidgets.QDialog):
         self.import_button.setEnabled(False);QtWidgets.QApplication.processEvents()
         try:
             from .scene import import_result
-            self.last_scene=import_result(folder,self.insert.value(),self.setrange.isChecked(),self.bones.isChecked());self.camera_button.setEnabled(True);self.status.setText('Добавлено: '+self.last_scene['namespace']+'  ·  %.2f–%.2f кадр Maya'%(self.last_scene['start'],self.last_scene['end']))
-        except Exception as exc:self.message('Не удалось добавить результат: '+str(exc))
+            self.last_scene=import_result(folder,self.insert.value(),self.setrange.isChecked(),self.bones.isChecked())
+            self.camera_button.setEnabled(True)
+            self.status.setText(tr('Добавлен предпросмотр SOMA. Ключи персонажа не менялись.')+'  ·  '+self.last_scene['namespace'])
+        except Exception as exc:
+            self.record_error('preview', exc, folder)
+            self.message('Не удалось добавить результат: '+str(exc))
         finally:self.import_button.setEnabled(True)
     def view_camera(self):
         if self.last_scene:
@@ -2841,8 +3056,14 @@ class ReferenceWindow(QtWidgets.QDialog):
                        bool(self._last_error_log and self._retry_transfer))
         dialog=QtWidgets.QDialog(self)
         dialog.setWindowTitle('Журнал Burdock Video Mocap')
-        dialog.resize(820,555)
+        dialog.resize(820,690)
         layout=QtWidgets.QVBoxLayout(dialog)
+        if self.reports.row:
+            row = self.reports.row
+            summary += '\n' + tr('Последняя ошибка') + '  ·  ' + '  ·  '.join(
+                (row['action'], row['code'], row['part'], row['component']+' '+str(row['line'])))
+            if self.reports.receipt:
+                summary += '  ·  ' + self.reports.receipt
         info=muted(summary)
         info.setTextInteractionFlags(QtCore.Qt.TextSelectableByMouse)
         layout.addWidget(info)
@@ -2850,6 +3071,7 @@ class ReferenceWindow(QtWidgets.QDialog):
                     lambda:QtWidgets.QApplication.clipboard().setText(tr(summary)))
         copy.clicked.connect(lambda *_:copy.setText('Сводка скопирована'))
         layout.addWidget(copy)
+        self.reports.add_controls(layout)
         layout.addWidget(muted('Подробный журнал ниже может содержать пути, имена файлов и объектов. В сводку они не попадают.'))
         text=QtWidgets.QPlainTextEdit()
         text.setReadOnly(True)

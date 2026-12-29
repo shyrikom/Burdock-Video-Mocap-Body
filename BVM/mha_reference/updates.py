@@ -20,7 +20,10 @@ TELEGRAM = 'https://t.me/alexandr_repyakhov'
 LIMIT = 8 * 1024 * 1024
 VERSION_RE = r'(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:-beta(\d{1,6}))?'
 REQUIRED = {'__init__.py', 'ui.py', 'updates.py', 'english.json', 'paths.py', 'install.py',
-            'rig_bridge.py', 'worker.py', 'qt.py', 'assets/burdock_bvm.png'}
+            'rig_bridge.py', 'worker.py', 'qt.py', 'assets/burdock_bvm.png',
+            'character_profiles.py', 'skeleton_names.py', 'signed_retarget.py',
+            'reference_command.py', 'take_skeleton.py', 'sole_fit.py',
+            'report_bar.py', 'error_report.py'}
 
 
 class UpdateError(Exception):

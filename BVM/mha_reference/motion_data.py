@@ -2,6 +2,7 @@
 import gzip
 import json
 import math
+import zlib
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
 
@@ -69,6 +70,6 @@ def load_motion(folder, cache, meta):
         elif meta.get('foot_contacts'):
             raise ValueError()
         return data
-    except (OSError,EOFError,BadZipFile,ValueError,KeyError,TypeError,OverflowError,AttributeError) as exc:
+    except (OSError,EOFError,zlib.error,BadZipFile,ValueError,KeyError,TypeError,OverflowError,AttributeError) as exc:
         raise ValueError('Калибровка повреждена или относится к другому захвату. '
                          'Скопируйте всю папку result заново или повторите захват.') from exc

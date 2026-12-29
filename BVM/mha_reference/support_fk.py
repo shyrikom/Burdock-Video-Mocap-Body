@@ -95,6 +95,43 @@ class SupportWriter:
             self.restore_rotation(frame,ctrl,previous)
             solve(plugs,{node:goal},writer=self._put,tolerance=tolerance,iterations=36)
 
+    def _leg_verified(self, goals, tolerance, limb):
+        """Check distance and angle separately on the evaluated joints.
+
+        Split deformation chains can introduce a small roll at the knee.
+        A single maximum over matrix entries conflates radians and cm.
+        The sole height, sliding and subframe checks still run afterwards.
+        """
+        om = self.om
+        for node, goal in goals.items():
+            actual = self._world(node)
+            if not all(map(math.isfinite, actual + list(goal))):
+                return False
+            if math.dist(actual[12:15], goal[12:15]) > max(tolerance, .02):
+                return False
+            # On a split thigh the rig distributes axial roll over twist
+            # joints. The knee vector and the supported point remain primary.
+            hip, knee = limb['joints'][:2]
+            split = (node == hip and knee in goals and knee.startswith(hip+'|')
+                     and knee.rsplit('|', 1)[0] != hip)
+            if split:
+                axis = om.MVector(*goals[knee][12:15]) - om.MVector(*goal[12:15])
+                if axis.length() < 1.e-8:
+                    return False
+                moved = axis * om.MMatrix(goal).inverse() * om.MMatrix(actual)
+                if moved.length() < 1.e-8 or axis.angle(moved) > math.radians(.1):
+                    return False
+            limit = math.radians(5. if split else .4)
+            for i in (0, 4, 8):
+                a, b = om.MVector(*actual[i:i+3]), om.MVector(*goal[i:i+3])
+                if min(a.length(), b.length()) < 1.e-8:
+                    return False
+                if abs(a.length()-b.length()) > 1.e-4*max(a.length(), b.length()):
+                    return False
+                if a.angle(b) > limit:
+                    return False
+        return True
+
     def leg(self, frame, limb, goals, tolerance):
         from .adapter import solve
         self.frame=frame
@@ -109,7 +146,7 @@ class SupportWriter:
         key=tuple(controls)
         if len(controls)==3 and key not in self._unsupported and all(n in goals for n in nodes):
             old=[self._rotate(ctrl,node,goals[node]) for ctrl,node in zip(controls,nodes)]
-            if self._error(goals)<=tolerance:
+            if self._leg_verified(goals, tolerance, limb):
                 self.accepted+=1
                 return
             for ctrl,values in zip(controls,old):
@@ -117,5 +154,9 @@ class SupportWriter:
             self._unsupported.add(key)
         self.fallback+=1
         residual=solve(plugs,goals,writer=self._put,tolerance=tolerance,iterations=100,strict=False)
-        if residual and residual>tolerance:
-            solve(plugs,goals,writer=self._put,tolerance=tolerance,iterations=150,central=True,damping=1e-8)
+        if residual and residual>tolerance and not self._leg_verified(goals, tolerance, limb):
+            solve(plugs, goals, writer=self._put, tolerance=tolerance, iterations=150,
+                  central=True, damping=1.e-8, strict=False)
+            if not self._leg_verified(goals, tolerance, limb):
+                from .support_motion import ContactError
+                raise ContactError(frame=frame, role=limb.get('label', 'leg'))

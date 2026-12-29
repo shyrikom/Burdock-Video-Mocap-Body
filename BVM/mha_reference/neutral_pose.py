@@ -6,6 +6,14 @@ from .adapter import retarget_pose as rp
 TRANSFORM_CHANNELS = ('translateX','translateY','translateZ','rotateX','rotateY','rotateZ')
 
 
+class MissingNeutral(ValueError):
+    code = 'bind_pose'
+
+    def __init__(self, root):
+        self.root = root
+        super().__init__('Кости распознаны. Для переноса нужна нейтральная поза. Поставьте персонажа в A- или T-позу, нажмите «Запомнить нейтраль», затем «Применить профиль».')
+
+
 def unanimated_values(profile):
     """A joint-only hierarchy with no input animation can use its authored rest transforms."""
     ancestors = set()
@@ -29,7 +37,8 @@ def bind_values(profile):
     written here; the target, its keys and its skin bind data remain untouched.
     """
     bound={}
-    unit=om.MDistance(1,om.MDistance.kCentimeters).asUnits(om.MDistance.uiUnit())
+    # bindPreMatrix, dagPose and xform(matrix=...) all store centimetres.
+    # Maya converts to the UI unit when reading the helper's channels.
     for skin in c.ls(type='skinCluster') or []:
         for index in c.getAttr(skin+'.matrix',multiIndices=True) or []:
             source=c.listConnections('%s.matrix[%d]'%(skin,index),s=True,d=False) or []
@@ -37,7 +46,6 @@ def bind_values(profile):
             node=c.ls(source[0],long=True)[0]
             if node not in profile['controls'] and not any(n.startswith(node+'|') for n in profile['controls']):continue
             matrix=list(om.MMatrix(c.getAttr('%s.bindPreMatrix[%d]'%(skin,index))).inverse())
-            matrix[12:15]=[v*unit for v in matrix[12:15]]
             if node in bound and max(abs(a-b) for a,b in zip(bound[node],matrix))>1e-3:raise ValueError('Разные bind-позы у мешей: '+node)
             bound[node]=matrix
     # A plain Maya skeleton can have an authored bind dagPose without a skinCluster.
@@ -62,7 +70,6 @@ def bind_values(profile):
                 if matrix is None:
                     continue
                 matrix = list(matrix)
-                matrix[12:15] = [v*unit for v in matrix[12:15]]
                 if node in alternatives and max(abs(a-b) for a,b in zip(matrix,alternatives[node]))>1e-3:
                     raise ValueError('Разные bind-позы в скелете: '+node)
                 alternatives[node] = matrix
@@ -72,7 +79,8 @@ def bind_values(profile):
         rest = unanimated_values(profile)
         if rest is not None:
             return rest
-    if missing:raise ValueError('Не найдена bind-поза для '+', '.join(mp_leaf(n) for n in missing[:5])+'. Задайте нейтральную позу в профиле.')
+    if missing:
+        raise MissingNeutral(profile['root'])
     values={};helper=None;selection=c.ls(sl=True,long=True) or [];undo=c.undoInfo(q=True,state=True)
     try:
         c.undoInfo(stateWithoutFlush=False)

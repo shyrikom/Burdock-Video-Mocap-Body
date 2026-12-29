@@ -161,6 +161,8 @@ def check_channels(target,names=None,fingers=True):
         if node in seen_targets:
             raise ValueError('Один контрол используется в нескольких соответствиях: '+node)
         seen_targets.add(node)
+        from .signed_retarget import check as check_space
+        check_space(node, pair['role'])
         attrs=()
         if pair['rotation']:
             attrs+=('rotateX','rotateY','rotateZ')
@@ -360,7 +362,9 @@ def transfer(folder,target_root,start=1,contacts=True,fingers=True,set_range=Tru
         tp=target_pose['transforms'];left=tp[target['entries']['upperarm.l']['source']]['position'];right=tp[target['entries']['upperarm.r']['source']]['position']
         align=source_basis.inverse()*_basis(left,right)
         def converted(matrix):
-            m=list(matrix);m[12:15]=[v*cm for v in m[12:15]];return om.MMatrix(m)*align
+            # Maya world matrices stay in centimetres. Convert to the UI unit
+            # only at the channel boundary when keying a translation.
+            return om.MMatrix(matrix)*align
         source=dict(root=group,kind='reference',entries={},ambiguous=[],limbs={},controls=[],placements=[])
         for role,(a,b,t) in specs.items():
             if not target['entries'][role].get('target'):continue
@@ -393,7 +397,7 @@ def transfer(folder,target_root,start=1,contacts=True,fingers=True,set_range=Tru
                 matrix=converted(_blend(_blend(data['world'][lo][a],data['world'][lo][b],t),_blend(data['world'][hi][a],data['world'][hi][b],t),sample-lo))
                 tm=om.MTransformationMatrix(matrix);angles=tm.rotation(asQuaternion=True).asEulerRotation()
                 if previous is not None:angles=angles.closestSolution(previous)
-                previous=angles;position=tm.translation(om.MSpace.kTransform);factor=180/math.pi if c.currentUnit(q=True,angle=True)=='deg' else 1.;values=[position.x,position.y,position.z]+[v*factor for v in (angles.x,angles.y,angles.z)]
+                previous=angles;position=tm.translation(om.MSpace.kTransform);factor=180/math.pi if c.currentUnit(q=True,angle=True)=='deg' else 1.;values=[position.x*cm,position.y*cm,position.z*cm]+[v*factor for v in (angles.x,angles.y,angles.z)]
                 for attr,value in zip(('tx','ty','tz','rx','ry','rz'),values):c.setKeyframe(node,at=attr,time=frame,value=value,inTangentType='linear',outTangentType='linear')
         if progress:progress('Перенос на контролы · проверка опоры')
         from . import ik_guides
@@ -402,7 +406,15 @@ def transfer(folder,target_root,start=1,contacts=True,fingers=True,set_range=Tru
             source,target,pairs,source_pose,tp,start,end,scale,dormant)
         if extra:
             c.setAttr(pose+'.mhaCalibrationData',json.dumps(dict(source=source_pose,target=target_pose)),type='string')
-        result=retarget_workflow.transfer(source,target,pairs+extra,start,end,start,motion_scale=scale,pose_node=pose,contacts=[],cancelled=check)
+        from . import signed_retarget
+        mapped = pairs + extra
+        special = any(signed_retarget.check(p['target'], p['role'], tp[p['target']]['matrix'])
+                      for p in mapped)
+        if special:
+            result = signed_retarget.transfer(source, target, mapped, start, end, scale, pose, check)
+        else:
+            result = retarget_workflow.transfer(source, target, mapped, start, end, start,
+                                                motion_scale=scale, pose_node=pose, contacts=[], cancelled=check)
         if progress:progress('Согласование движения корпуса и опоры стоп')
         source_hip=source_pose['transforms'][source['entries']['pelvis']['source']]['position'];target_hip=tp[target['entries']['pelvis']['source']]['position']
         preview=list(align)

@@ -15,6 +15,8 @@ _BINDINGS = {
     'operation_transaction': 'rig.transaction:operation_transaction',
     'solve': 'rig.external_animation:solve',
     'writable': 'rig.external_animation:writable',
+    'edit': 'rig.external_animation:edit',
+    'require_unwarped': 'rig.scene_time:require_unwarped',
     'resolve': 'rig.foot_context:resolve',
     'RigError': 'rig.errors:RigError',
     'blend': 'core.retarget_contacts:blend',

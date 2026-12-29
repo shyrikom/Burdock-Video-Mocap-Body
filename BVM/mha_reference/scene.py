@@ -10,6 +10,15 @@ def import_result(folder,start=1,set_range=True,show_bones=False):
     return json.loads(''.join(raw) if isinstance(raw,list) else raw)
 
 
+def import_skeleton(folder, start=1, set_range=True):
+    import maya.cmds as c
+    from .maya_plugin import load_command
+    load_command()
+    options = dict(folder=str(folder), start=start, set_range=set_range, skeleton_only=True)
+    raw = c.mhaReferenceImport(json.dumps(options))
+    return json.loads(''.join(raw) if isinstance(raw, list) else raw)
+
+
 def _camera_matrix(pose):
     rotation, position = pose['rotation'], pose['position']
     if len(rotation) != 3 or any(len(row) != 3 for row in rotation) or len(position) != 3:
@@ -20,7 +29,10 @@ def _camera_matrix(pose):
             else int(row==col) for row in range(4) for col in range(4)]
 
 
-def _build_result(folder,start=1,set_range=True,show_bones=False):
+def _build_result(folder,start=1,set_range=True,show_bones=False,skeleton_only=False):
+    if skeleton_only:
+        from .take_skeleton import build
+        return build(folder, start, set_range)
     import maya.cmds as c
     import maya.api.OpenMaya as om
     import maya.api.OpenMayaAnim as oma

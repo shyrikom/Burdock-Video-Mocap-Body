@@ -58,6 +58,47 @@ def _conditions(data,base,angle,desired,scale):
     return centre,bound,(-np.minimum(.64*room,cap),np.minimum(1.25*room,cap))
 
 
+def _reachable_rest(data, base, angle, desired, reach, bound, centre, room):
+    """Use observed support to separate rest height from animated motion.
+
+    Preserve the original solve unless even the best position in the
+    movement box cannot put a leg within reach. A constant offset never
+    changes the recorded trajectory's velocities or any contact anchor.
+    """
+    if centre or data.get('planted') is None or not np.isfinite(base).all():
+        return centre
+    fixed = np.asarray(data['planted'], dtype=bool)
+    if fixed.shape != angle.shape:
+        raise ValueError('Invalid contact mask')
+
+    def gap(offset):
+        # Exact lower bound for each independent ankle over the allowed
+        # pelvis box, including any permitted change to a free foot.
+        rel = base.copy()
+        rel[:, :, 1] -= offset
+        if room is not None:
+            rel[:, :, 1] += np.clip(-rel[:, :, 1], room[0], room[1])
+        nearest = np.maximum(0., np.abs(rel) - bound)
+        return float(np.max(np.linalg.norm(nearest, axis=2) - reach))
+
+    original = gap(centre)
+    if original <= 1.e-5:
+        return centre
+    vertical = desired**2 - base[:, :, 0]**2 - base[:, :, 2]**2
+    valid = fixed & (base[:, :, 1] < -.65) & (angle < 1.) & (vertical > 0.)
+    if np.count_nonzero(valid.any(axis=1)) < 3:
+        return centre
+    observations = base[:, :, 1][valid] + np.sqrt(vertical[valid])
+    offset = float(np.median(observations))
+    if not np.isfinite(offset) or (observations*offset > 0.).mean() < .75:
+        return centre
+    # Never infer a rest shift from the flight or from a single frame.
+    # Limit it to one ordinary vertical adjustment. Reject a correction
+    # that merely moves the impossible reach to the opposite leg.
+    trial = float(np.clip(offset, -bound[1], bound[1]))
+    return trial if gap(trial) <= 1.e-5 else centre
+
+
 def objective(data):
     if not all(data.get(k) for k in ('allow_first_shift','fixed_foot_targets','sole_mode')):
         raise ValueError('Only fixed foot contacts can use the analytic derivative')
@@ -76,6 +117,7 @@ def objective(data):
     square=a*a+b*b
     desired=np.sqrt(square+2*product*np.cos(angle))
     rest,bound,room=_conditions(data,base,angle,desired,scale)
+    rest=_reachable_rest(data,base,angle,desired,a+b,bound,rest,room)
     base=base.copy()
     base[:,:,1]-=rest
     free=room is not None

@@ -44,6 +44,47 @@ class StationaryFit(unittest.TestCase):
         with patch.object(sole_fit,'_stationary_fit',side_effect=AssertionError):
             self.assertFalse(sole_fit.fit(held_pair(4))['stationary_fit'])
 
+
+    @staticmethod
+    def flight():
+        # Straightening a leg in flight can expose a systematic mismatch
+        # that fits inside the correction box on each grounded frame.
+        n = 17
+        y = [104.5 + 8.*math.sin(math.pi*(min(14,max(2,i))-2)/12.)**4 for i in range(n)]
+        return dict(fps=24., fixed_foot_targets=True, allow_first_shift=True,
+                    sole_mode=True, trajectory=[[0.,h,0.] for h in y],
+                    weights=[[1.,1.]]*n, lengths=[[[50.,50.],[50.,50.]]]*n,
+                    relative=[[[0.,-h,0.],[0.,-h,0.]] for h in y],
+                    angles=[[0.,0.]]*n, planted=[[i<3 or i>13]*2 for i in range(n)])
+
+    def test_rest_adjustment_is_inferred_from_support_and_preserves_reach(self):
+        sample = self.flight()
+        result = sole_fit.fit(sample)
+        self.assertAlmostEqual(result['rest_shift'],-4.5,places=6)
+        self.assertLess(result['reach_excess'],.001)
+        self.assertIsNone(result['foot_lift'])
+        offset = np.array(result['offsets'])
+        self.assertLessEqual(abs(offset[:,1]+4.5).max(),10.00001)
+        self.assertLess(abs(offset[:,[0,2]]).max(),1.e-8)
+
+    def test_rest_adjustment_needs_agreement_and_an_actual_reach_problem(self):
+        sample = self.flight()
+        def rest(**options):
+            return sole_fit.objective(dict(sample,**options))[3][1]
+        self.assertEqual(rest(planted=None),0.)
+        self.assertEqual(rest(planted=[[True,True]]*2+[[False,False]]*15),0.)
+        for bad in ('disagree','already_reachable','still_impossible'):
+            relative = np.array(sample['relative'])
+            if bad == 'disagree':
+                relative[:,0,1] = -95.
+            elif bad == 'already_reachable':
+                relative[:,:,1] = -104.5
+            else:
+                relative[8,:,1] = -122.
+            self.assertEqual(rest(relative=relative.tolist()),0.,bad)
+        with self.assertRaises(ValueError):
+            rest(planted=[[True,True]])
+
     def test_trial_outside_the_box_is_never_accepted(self):
         def far_away(x,penalty):
             return ((x-.2)**2).sum(),2.*(x-.2)

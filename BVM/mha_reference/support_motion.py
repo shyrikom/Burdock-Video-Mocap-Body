@@ -5,6 +5,14 @@ used here. All goals and original poses are sampled before the layer is edited.
 """
 import json, math, os, subprocess, time, uuid
 
+class ContactError(ValueError):
+    code = 'contacts'
+
+    def __init__(self, frame=None, role='leg'):
+        self.frame, self.role = frame, role
+        super().__init__('Не удалось точно зафиксировать стопы. Можно перенести движение без фиксации или создать скелет с анимацией.')
+
+
 def _heel_at_goal(local, row, goal):
  """Follow the heel in ankle space, even if the FK effector is a rotating toe."""
  import maya.api.OpenMaya as om
@@ -200,9 +208,8 @@ def correct(layer,target,pairs,data,start,end,fps,scale,shapes,floor,cancelled=N
  stationary=None
  for iteration in range(3):
   payload=dict(relative=[],weights=[[1.,1.]]*N,anchors=[[0,0]]*N,angles=[],lengths=[],trajectory=[m[12:15] for m in rootm],fps=fps,allow_first_shift=True,fixed_foot_targets=True,sole_mode=True)
-  if different_proportions or available:
-   payload.update(planted=[[v>0 for v in pair] for pair in states],
-                  available=available,different_proportions=different_proportions)
+  payload.update(planted=[[v>0 for v in pair] for pair in states],
+                 available=available,different_proportions=different_proportions)
   for i,row in enumerate(rows):
    rel=[]
    for s,r in enumerate(row):
@@ -239,7 +246,9 @@ def correct(layer,target,pairs,data,start,end,fps,scale,shapes,floor,cancelled=N
    except BaseException:
     if process.poll() is None:process.terminate();process.wait()
     raise
-  if process.returncode:raise ValueError('Не удалось совместить опору и траекторию: '+(folder/('solver_%d.log'%iteration)).read_text()[-1000:])
+  if process.returncode:
+   reason=(folder/('solver_%d.log'%iteration)).read_text(errors='replace')[-1000:]
+   raise ContactError() from RuntimeError(reason)
   fit=json.loads(out.read_text());shift=max(shift,fit['max_shift'])
   if stance:
    offsets,planes=stance
@@ -275,7 +284,7 @@ def correct(layer,target,pairs,data,start,end,fps,scale,shapes,floor,cancelled=N
     wanted=margin if states[i][s]>0 else max(margin,desired[i][s]*clearance_scale)+lift[i][s]
     delta=wanted-final[i][s];error=max(error,abs(delta));goals[i][s][13]+=delta
   if error<.15*unit and min(min(row) for row in final)>-.015*unit:break
- else:raise ValueError('Проверка контакта подошв не сошлась: %.3f см'%(error/unit))
+ else:raise ContactError() from ValueError('Sole height error %.4f cm' % (error/unit))
  from .support_keys import refine
  subframes=refine(layer,target,pelvis,events,states,start,end,shapes,floor,unit,cancelled,
                   source_states=contact_states,source_fps=data['fps'],scene_fps=fps,roll_samples=roll_samples)
@@ -290,7 +299,7 @@ def correct(layer,target,pairs,data,start,end,fps,scale,shapes,floor,cancelled=N
    p=c.xform(rows[f-start][s]['ball_node'],q=True,ws=True,t=True)
    if anchor is None:anchor=p
    after=max(after,math.hypot(p[0]-anchor[0],p[2]-anchor[2]))
- if after>.08*unit:raise ValueError('Опорная точка скользит после переноса: %.3f см'%(after/unit))
+ if after>.08*unit:raise ContactError() from ValueError('Support point drift %.4f cm' % (after/unit))
  report=dict(posture=dict(max_shift=shift,method='Bounded correction only; captured flight is preserved'),contacts=dict(holds=len(events),before=before,after=after,intervals=events,pivot='forefoot',metric='horizontal pivot displacement during observed support'),soles=dict(status='verified',min_before=min(min(x) for x in initial),min_after=min(min(x) for x in final),clearance_error=error,iterations=iteration+1,diagnostics=str(folder)))
  if data.get('weight_transfer'):
   report['soles']['load']=weight_transfer.summary(data,payload,rows,states,mapping,fit,unit,
@@ -304,7 +313,7 @@ def correct(layer,target,pairs,data,start,end,fps,scale,shapes,floor,cancelled=N
  report['soles']['fk']={'direct':writer.accepted,'numeric':writer.fallback}
  report['soles']['subframes']=subframes
  report['soles']['airborne_reach_adjustments']=clearance_adjustments
- if available or different_proportions:
+ if available or different_proportions or fit.get('rest_shift'):
   report['posture'].update(method='Neutral leg proportions and bounded free-foot height',
       rest_shift_cm=fit.get('rest_shift',0.)/unit,leg_scale=different_proportions,
       max_flight_adjustment_cm=max(abs(v) for pair in lift for v in pair)/unit)
